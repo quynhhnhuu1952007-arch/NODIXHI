@@ -1,0 +1,21 @@
+# Render Blueprint: one web service built from the Dockerfile.
+# Deploy: https://dashboard.render.com/blueprints -> New Blueprint Instance -> pick this repository.
+services:
+  - type: web
+    name: nodixhi-sky
+    runtime: docker
+    plan: free                  # sleeps after ~15 min without visits (first visit then takes about a minute)
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: ADMIN_TOKEN        # Render generates it; read it in the dashboard (Environment). Opens /admin.html?token=...
+        generateValue: true
+      - key: TRUST_PROXY        # use X-Forwarded-For for the per-visitor report limit
+        value: "1"
+    # Reports use /app/reports when DATABASE_URL is absent. On the free plan that disk is wiped at every deploy or
+    # restart. For durable Supabase storage, set DATABASE_URL (feature switch), SUPABASE_URL and
+    # SUPABASE_SERVICE_ROLE_KEY in the dashboard; reports_store.py uses the REST/Storage APIs and falls back to files.
+    # To keep local files with a paid Render disk instead, switch to a paid plan and add:
+    #   plan: starter
+    #   disk: { name: reports, mountPath: /var/data, sizeGB: 1 }
+    # plus an env var REPORTS_DIR=/var/data/reports

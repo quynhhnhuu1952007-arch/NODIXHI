@@ -1,0 +1,7 @@
+{
+  "wavelength_um": {
+    "good_max": 0.10,
+    "caution_max": 0.30
+  },
+  "target_radius_pixels": 4
+}

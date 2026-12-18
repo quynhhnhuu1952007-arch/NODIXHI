@@ -1,0 +1,11 @@
+{
+  "headingOffsetDeg": 0,
+  "smoothing": 0.16,
+  "fovHorizontal": 60,
+  "confidence": {
+    "goodJitterDeg": 3,
+    "goodAccuracyDeg": 12,
+    "mediumJitterDeg": 8,
+    "mediumAccuracyDeg": 25
+  }
+}

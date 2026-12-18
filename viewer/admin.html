@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Space_VI · Reports</title>
+<style>
+  :root { color-scheme: dark; --bg: #05080f; --card: #0c1220; --line: rgba(255,255,255,.12); --text: #e7edf7; --dim: #94a3b8; --sky: #38bdf8; --amber: #f5a54a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 18px; } small, .dim { color: var(--dim); }
+  main { max-width: 1100px; margin: 0 auto; padding: 18px 16px 60px; display: grid; gap: 14px; }
+  input { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: #02040a; color: var(--text); }
+  select { height: 36px; padding: 0 34px 0 12px; border-radius: 10px; border: 1px solid var(--line); background: #02040a; color: var(--text); }
+  button { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: #131c30; color: var(--text); cursor: pointer; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+  .rp { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 16px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+  .rp img { width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #000; image-rendering: pixelated; }
+  .rp h2 { margin: 0 0 2px; font-size: 16px; } .rp dl { margin: 8px 0 0; display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; }
+  .rp dt { color: var(--dim); } .rp dd { margin: 0; word-break: break-word; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 6px; background: rgba(245,165,74,.16); color: var(--amber); font-size: 12px; }
+  .triage-known { background: rgba(74,222,128,.16); color: #86efac; }
+  .triage-possible { background: rgba(245,165,74,.16); color: var(--amber); }
+  .triage-unclear { background: rgba(56,189,248,.16); color: var(--sky); }
+  .triage-unchecked { background: rgba(248,113,113,.16); color: #fca5a5; }
+  .triage-pending { background: rgba(148,163,184,.16); color: var(--dim); }
+  .evidence { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+  .evidence li { padding-left: 10px; border-left: 2px solid var(--line); }
+  .imgs { display: grid; gap: 8px; }
+  @media (max-width: 760px) { .rp { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Reports from the viewer</h1><small id="count">Not loaded</small></div>
+  <div class="controls">
+    <form id="f" style="display:flex;gap:8px;flex-wrap:wrap"><input id="tok" type="password" placeholder="Admin token (if set)" autocomplete="off"><button>Load</button></form>
+    <label>Filter / Lọc
+      <select id="triage-filter">
+        <option value="all">All / Tất cả</option>
+        <option value="known">Đã biết / Known</option>
+        <option value="possible">Có thể đã biết / Possibly known</option>
+        <option value="unclear">Chưa rõ, đáng xem / Unclear, worth reviewing</option>
+        <option value="unchecked">Chưa kiểm tra được / Not checked</option>
+      </select>
+    </label>
+    <label>Sort / Sắp xếp
+      <select id="triage-sort">
+        <option value="newest">Newest / Mới nhất</option>
+        <option value="label">By label / Theo nhãn</option>
+      </select>
+    </label>
+  </div>
+</header>
+<main id="list"><p class="dim">Open this page on the computer running serve.py, or pass the token set in <code>ADMIN_TOKEN</code>. Names and contacts are in these reports: do not share the page.</p></main>
+<script>
+const $ = (s) => document.querySelector(s), esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('#tok').value = new URLSearchParams(location.search).get('token') || sessionStorage.getItem('space-vi-admin') || '';
+let allReports = [];
+const triageText = {
+  known: 'Đã biết / Known',
+  possible: 'Có thể đã biết / Possibly known',
+  unclear: 'Chưa rõ, đáng xem / Unclear, worth reviewing',
+  unchecked: 'Chưa kiểm tra được / Not checked',
+  pending: 'Đang kiểm tra / Checking',
+};
+const triagePriority = { known: 0, possible: 1, unclear: 2, unchecked: 3, pending: 4 };
+const reportLabel = (x) => {
+  const t = x.triage || {};
+  return t.status === 'complete' ? (t.label || 'unchecked') : 'pending';
+};
+
+function evidenceText(e) {
+  if (e.status === 'error') return `${e.source}: Không kiểm tra được / Not checked — ${esc(e.error || '')}`;
+  if (e.status !== 'ok') return `${e.source}: ${esc(e.status || '')}`;
+  const m = (e.matches || [])[0];
+  if (!m) return `${e.source}: Không khớp / No match`;
+  if (e.source === 'gaia') {
+    const pm = Number.isFinite(m.motion_mas_yr) ? ` · PM ${m.motion_mas_yr} mas/yr` : '';
+    return `Gaia: ${esc(m.source_id)} · ${m.offset_arcsec}″${pm}`;
+  }
+  if (e.source === 'simbad') return `SIMBAD: ${esc(m.main_id)} · ${m.offset_arcsec}″ · ${esc(m.otype || '')}`;
+  if (e.source === 'skybot') return `SkyBoT: ${esc(m.name)} · ${m.offset_arcsec}″ · ${esc(m.type || '')}`;
+  return `${e.source}: ${esc(JSON.stringify(m))}`;
+}
+
+function render() {
+  const filter = $('#triage-filter').value, sort = $('#triage-sort').value;
+  let rows = allReports.filter((x) => filter === 'all' || reportLabel(x) === filter);
+  rows = rows.slice().sort((a, b) => {
+    if (sort === 'label') {
+      const pa = triagePriority[reportLabel(a)] ?? 9;
+      const pb = triagePriority[reportLabel(b)] ?? 9;
+      if (pa !== pb) return pa - pb;
+    }
+    return String(b.received_utc || '').localeCompare(String(a.received_utc || ''));
+  });
+  $('#count').textContent = `${rows.length} report${rows.length === 1 ? '' : 's'}${filter === 'all' ? '' : ` / ${triageText[filter]}`}`;
+  const t = $('#tok').value.trim();
+  const img = (id, n) => `/api/admin/image?id=${encodeURIComponent(id)}&name=${n}${t ? '&token=' + encodeURIComponent(t) : ''}`;
+  $('#list').innerHTML = rows.map((x) => {
+    const m = x.marks || [], mo = x.motion, triage = x.triage || {};
+    const label = reportLabel(x);
+    const evidence = (triage.evidence || []).map((e) => `<li>${evidenceText(e)}</li>`).join('');
+    return `<article class="rp"><div class="imgs"><img src="${img(x.id, 'snapshot')}" alt="snapshot">${x.files && x.files.evidence ? `<img src="${img(x.id, 'evidence')}" alt="evidence">` : ''}</div>
+      <div><h2>${esc(x.reporter.name)} <span class="tag">${esc(x.id)}</span> <span class="tag triage-${label}">${triageText[label]}</span></h2><small>${esc(x.received_utc)}</small>
+      <dl><dt>Contact (for the gift)</dt><dd>${esc(x.reporter.contact)}</dd>
+      <dt>Field</dt><dd>${esc(x.field.target || '')} RA ${x.field.ra.toFixed(5)}°, Dec ${x.field.dec.toFixed(5)}° · ${esc(x.field.mission)} ${esc(x.field.band)} · ${x.field.fov_arcsec}″</dd>
+      <dt>Seen between</dt><dd>${esc(x.window.start)} to ${esc(x.window.end)}</dd>
+      ${m.map((p, i) => `<dt>Mark ${i + 1}</dt><dd>RA ${p.ra.toFixed(5)}°, Dec ${p.dec.toFixed(5)}° · ${esc(p.date)}${p.radius_arcsec ? ' · radius ' + Math.round(p.radius_arcsec) + '″' : ''}</dd>`).join('')}
+      ${mo ? `<dt>Motion</dt><dd>${mo.arcsec}″ in ${mo.years} yr = ${mo.mas_per_yr} mas/yr, PA ${mo.pa_deg}°</dd>` : ''}
+      <dt>Brightness per frame</dt><dd>${(x.detections || []).map((d) => `${esc(d.date)}: ${d.snr}σ`).join(' · ') || '—'}</dd>
+      <dt>Evidence / Bằng chứng</dt><dd>${evidence ? `<ul class="evidence">${evidence}</ul>` : '—'}</dd>
+      <dt>Note</dt><dd>${esc(x.note) || '—'}</dd></dl></div></article>`;
+  }).join('') || '<p class="dim">No reports yet / Chưa có báo cáo.</p>';
+}
+
+async function load() {
+  const t = $('#tok').value.trim(); if (t) sessionStorage.setItem('space-vi-admin', t);
+  const q = t ? `?token=${encodeURIComponent(t)}` : '';
+  const r = await fetch('/api/admin/reports' + q), j = await r.json();
+  if (!r.ok) { $('#list').innerHTML = `<p style="color:#fca5a5">${esc(j.error)}</p>`; return; }
+  allReports = j.reports;
+  render();
+}
+$('#f').addEventListener('submit', (e) => { e.preventDefault(); load(); });
+$('#triage-filter').addEventListener('change', render);
+$('#triage-sort').addEventListener('change', render);
+load();
+</script>
+</body>
+</html>

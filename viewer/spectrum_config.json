@@ -1,0 +1,12 @@
+{
+  "algorithm_version": "spectrum-v1",
+  "aperture_radius_arcsec": 9.0,
+  "annulus_inner_arcsec": 12.0,
+  "annulus_outer_arcsec": 20.0,
+  "bad_pixel_threshold": 0.15,
+  "snr_threshold": 3.0,
+  "sigma_clip": 3.0,
+  "default_max_frames": 40,
+  "default_radius_arcsec": 9.0,
+  "pixel_scale_arcsec": 6.15
+}
